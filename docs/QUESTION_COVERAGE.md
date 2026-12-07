@@ -10,7 +10,7 @@ The comparisons below are code-review expectations, not measured device results.
 |---|---|---|
 | Computation | What is 15% of 2400? | Local computed answer for supported expressions. |
 | Conversion | How many minutes in 1 hours? | Local conversion for supported units and phrasings. |
-| Dates/time | What day is 1 January 2027?; time in Lagos | Local date calculation; city time zones come from a limited table. |
+| Dates/time | What day is 1 January 2027?; time in Lagos; time in Kano | Local date calculation; offline world clock over bundled tables (about 10,700 cities with 50,000+ population plus administrative capitals, and country zones with DST rules). Countries spanning several zones are asked to name a city; unknown places get an honest local miss. |
 | Native instructions | How do I send a message? | Explain the supported EMA workflow; don't send it. |
 | General how-to | How do I cook rice?; how do I send a parcel? | Do not mistake shared words for an EMA workflow. Optional configured AI may answer; otherwise say offline answer unavailable. |
 | Word meanings | What does photosynthesis mean?; define resilience; what does podcast mean? | Offline WordNet 3.0 entries plus a curated modern-English layer for digital-life vocabulary (podcast, phishing, emoji, remote work and similar), with clearly labelled candidate base forms; no general sentence understanding or guarantee of a particular sense. |

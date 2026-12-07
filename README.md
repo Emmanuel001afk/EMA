@@ -67,7 +67,9 @@ EMA also answers basic country facts offline from bundled open data covering
 **“what is the population of Nigeria?”**, **“where is Ghana?”**,
 **“what currency does Japan use?”** or **“how many countries are in Africa?”**
 Unknown places fall through to the other layers, and a missing field is
-reported honestly rather than guessed.
+reported honestly rather than guessed. The offline world clock answers
+**“time in Lagos”**, **“time in Kano”** or **“time in Nigeria”** from bundled
+city and country tables with daylight-saving rules.
 
 For weather, say **“weather in Lagos, Nigeria”** or **“weather in Lagos,
 Nigeria tomorrow.”** EMA can fetch Open-Meteo current data or a daily forecast
