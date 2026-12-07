@@ -13,7 +13,7 @@ The comparisons below are code-review expectations, not measured device results.
 | Dates/time | What day is 1 January 2027?; time in Lagos | Local date calculation; city time zones come from a limited table. |
 | Native instructions | How do I send a message? | Explain the supported EMA workflow; don't send it. |
 | General how-to | How do I cook rice?; how do I send a parcel? | Do not mistake shared words for an EMA workflow. Optional configured AI may answer; otherwise say offline answer unavailable. |
-| Word meanings | What does photosynthesis mean?; define resilience | Offline WordNet 3.0 entries, with clearly labelled candidate base forms; no general sentence understanding, current slang or guarantee of a particular sense. |
+| Word meanings | What does photosynthesis mean?; define resilience; what does podcast mean? | Offline WordNet 3.0 entries plus a curated modern-English layer for digital-life vocabulary (podcast, phishing, emoji, remote work and similar), with clearly labelled candidate base forms; no general sentence understanding or guarantee of a particular sense. |
 | Letters | Spell resilience; how many letters in café?; alphabet | Spell the recognized word or count Unicode letters locally; this cannot verify what the user intended the speech recognizer to hear. |
 | Other facts | What is the capital of Ghana?; what is the population of Nigeria?; where is Ghana?; how many countries are in Africa? | Local answers from bundled open country tables (253 countries and territories: capitals, population, currency, continent/region, languages, ISO and dialing codes, area, independence dates, national dishes, counts, largest/smallest/most populous, capital- and currency-reverse lookups). Unknown subjects fall through to other layers; a known country with a missing field gets an honest local miss, never an invented value. Not a general offline encyclopedia. Optional AI answers may be wrong and are not necessarily sourced. |
 | Live information | What's the weather in Lagos?; weather in Lagos tomorrow; who won the match? | Open-Meteo provides current conditions and daily forecasts for today/tomorrow when explicitly requested and online; ambiguous cities require clarification. Sports need another source. Data may be delayed or forecasts change. |
@@ -59,12 +59,14 @@ there is no independent source verification or built-in live news provider.
 ## Offline words and letters
 
 EMA bundles a compact English dictionary generated from **WordNet
-3.0**, with 155,287 lemma/part-of-speech entries across 27 compressed buckets
-(about 6.2 MiB). The source and full license are included in
-`app/src/main/assets/wordnet/LICENSE.txt`. The source archive is
-`nltk/nltk_data` Git blob `3c68cd207844f071a5206f7fbed23e5c607ec02f`;
-`tools/build_wordnet_dictionary.py` checks its SHA-256 and builds reproducible
-assets. Examples: “define bank”, “what does resilience mean?”, “spell café”,
+3.0** plus a curated modern-English layer
+(`tools/data/modern_english.tsv`), with 155,372 lemma/part-of-speech entries
+across 27 compressed buckets (about 6.2 MiB). The WordNet source and full
+license are included in `app/src/main/assets/wordnet/LICENSE.txt`. The source
+archive is `nltk/nltk_data` Git blob `3c68cd207844f071a5206f7fbed23e5c607ec02f`;
+`tools/build_wordnet_dictionary.py` checks its SHA-256, merges the
+modern-English definitions, and builds reproducible assets. Examples: “define
+bank”, “what does resilience mean?”, “what does podcast mean?”, “spell café”,
 “how many letters in EMA?” and “alphabet”. Unknown entries are reported as
 unknown or accompanied by explicitly labelled possible base forms, not invented. Dictionary requests run off the UI thread; no word is
 sent over the network by this feature.
