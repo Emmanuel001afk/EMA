@@ -60,6 +60,13 @@ or **“alphabet.”** Multiple meanings are listed without guessing the intende
 sense. It does not know every word or understand every sentence; see the
 [coverage and source notes](docs/QUESTION_COVERAGE.md).
 
+EMA also answers basic country facts offline from bundled open data covering
+253 countries and territories. Ask **“what is the capital of Ghana?”**,
+**“what is the population of Nigeria?”**, **“where is Ghana?”**,
+**“what currency does Japan use?”** or **“how many countries are in Africa?”**
+Unknown places fall through to the other layers, and a missing field is
+reported honestly rather than guessed.
+
 For weather, say **“weather in Lagos, Nigeria”** or **“weather in Lagos,
 Nigeria tomorrow.”** EMA can fetch Open-Meteo current data or a daily forecast
 directly, without SearXNG or AI, when online and not in native-only mode. For other live searches or news feeds, configure an HTTPS

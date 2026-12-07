@@ -39,6 +39,9 @@ object EmaKnowledge {
         EmaReasoningKnowledge.answer(raw, today, previous = previous)?.let {
             return Answer(it.text, "reasoning", it.value)
         }
+        EmaCountryFacts.answer(lower)?.let {
+            return Answer(it, "fact")
+        }
         return null
     }
 
