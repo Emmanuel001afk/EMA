@@ -61,7 +61,7 @@ object EmaReasoningKnowledge {
             return previous?.let { value -> if (n == 0) Result("Cannot divide by zero.") else result("${f(value)} / $n", value / n) }
                 ?: Result("There is no recent numeric result to split.")
         }
-        match("(?:what(?:'s| is) the )?time in ([\\p{L}\\p{M}.'\\- ]+)", q)?.let {
+        match("(?:(?:what(?:'s| is) the )?time|what time is it) in ([\\p{L}\\p{M}.'\\- ]+)", q)?.let {
             val place = normalizePlace(it.groupValues[1])
             if (place.isEmpty()) return null
             val cityZone = cities[place]

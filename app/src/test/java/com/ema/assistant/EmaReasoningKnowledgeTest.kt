@@ -72,6 +72,11 @@ class EmaReasoningKnowledgeTest {
         assertTrue(EmaReasoningKnowledge.answer("time in kano", clock = winter)!!.text.contains("Kano"))
         assertTrue(EmaReasoningKnowledge.answer("time in nyc", clock = winter)!!.text.contains("Nyc"))
         assertTrue(EmaReasoningKnowledge.answer("time in st. louis", clock = winter)!!.text.contains("St."))
+        // The "what time is it in X" phrasing reaches the world clock too;
+        // the bare phrase stays null so the router answers device-local time.
+        assertTrue(EmaReasoningKnowledge.answer("what time is it in london", clock = winter)!!.text.contains("12:00"))
+        assertTrue(EmaReasoningKnowledge.answer("what's the time in lagos", clock = winter)!!.text.contains("13:00"))
+        assertNull(EmaReasoningKnowledge.answer("what time is it"))
         // Single-timezone countries answer; multi-timezone countries refuse to guess.
         assertTrue(EmaReasoningKnowledge.answer("time in nigeria", clock = winter)!!.text.contains("Nigeria"))
         val usa = EmaReasoningKnowledge.answer("time in united states", clock = winter)!!.text

@@ -71,7 +71,7 @@ New computed knowledge examples:
 - `bmi 81 kg at 180 cm` (screening calculation, not medical advice)
 - `age born 2000-11-16`
 - `solve linear 2 x + 3 = 11`, `solve quadratic 1 x^2 + -5 x + 6 = 0`
-- `time in Lagos`, `time in Kano`, `time in Nigeria` (bundled tables covering about 10,700 cities of 50,000+ population plus administrative capitals, plus country time zones with DST rules)
+- `time in Lagos`, `what time is it in London`, `time in Kano`, `time in Nigeria` (bundled tables covering about 10,700 cities of 50,000+ population plus administrative capitals, plus country time zones with DST rules)
 - After a numeric calculation: `double that`, `halve that`, `split it 4 ways`
 
 These are explicit, deterministic grammars, not arbitrary mathematical theorem proving. Missing prior numeric context and invalid domains produce explanations rather than guessed results. `EmaSearchPolicyTest` and `EmaReasoningKnowledgeTest` exercise safe search decisions, row semantics, domain errors, exact integer operations, DST and conversational numeric references. Real-device validation across app versions remains required.
