@@ -50,7 +50,40 @@ class EmaReasoningKnowledgeTest {
         assertTrue(EmaReasoningKnowledge.answer("time in london", clock = winter)!!.text.contains("12:00"))
         assertTrue(EmaReasoningKnowledge.answer("time in london", clock = summer)!!.text.contains("13:00"))
         assertTrue(EmaReasoningKnowledge.answer("time in lagos", clock = winter)!!.text.contains("13:00"))
-        assertTrue(a("time in atlantis").text.contains("don't have"))
+        // "atlantis" is a real town in South Africa and now resolves; Narnia stays fictional.
+        assertTrue(a("time in narnia").text.contains("don't have"))
+    }
+
+    @Test fun expandedCityAndCountryTablesStayBoundedAndHonest() {
+        val winter = Clock.fixed(Instant.parse("2026-01-15T12:00:00Z"), ZoneOffset.UTC)
+        // Every city from the original 31-entry table must still resolve.
+        val legacy = listOf(
+            "lagos", "abuja", "accra", "nairobi", "cairo", "johannesburg",
+            "london", "paris", "berlin", "rome", "madrid", "moscow",
+            "new york", "los angeles", "chicago", "toronto", "vancouver", "sao paulo",
+            "dubai", "riyadh", "mumbai", "delhi", "singapore", "tokyo", "seoul",
+            "beijing", "hong kong", "sydney", "melbourne", "auckland", "honolulu"
+        )
+        for (city in legacy) {
+            val answer = EmaReasoningKnowledge.answer("time in $city", clock = winter)!!
+            assertFalse("$city -> ${answer.text}", answer.text.contains("don't have"))
+        }
+        // Coverage beyond the legacy table.
+        assertTrue(EmaReasoningKnowledge.answer("time in kano", clock = winter)!!.text.contains("Kano"))
+        assertTrue(EmaReasoningKnowledge.answer("time in nyc", clock = winter)!!.text.contains("Nyc"))
+        assertTrue(EmaReasoningKnowledge.answer("time in st. louis", clock = winter)!!.text.contains("St."))
+        // The "what time is it in X" phrasing reaches the world clock too;
+        // the bare phrase stays null so the router answers device-local time.
+        assertTrue(EmaReasoningKnowledge.answer("what time is it in london", clock = winter)!!.text.contains("12:00"))
+        assertTrue(EmaReasoningKnowledge.answer("what's the time in lagos", clock = winter)!!.text.contains("13:00"))
+        assertNull(EmaReasoningKnowledge.answer("what time is it"))
+        // Single-timezone countries answer; multi-timezone countries refuse to guess.
+        assertTrue(EmaReasoningKnowledge.answer("time in nigeria", clock = winter)!!.text.contains("Nigeria"))
+        val usa = EmaReasoningKnowledge.answer("time in united states", clock = winter)!!.text
+        assertTrue(usa, usa.contains("several time zones"))
+        assertTrue(usa.contains("United States"))
+        // Unknown places still get the honest local miss.
+        assertTrue(EmaReasoningKnowledge.answer("time in narnia", clock = winter)!!.text.contains("don't have"))
     }
     @Test fun ageAndAnaphoraHaveExplicitContext() {
         val today = LocalDate.of(2026, 11, 16)

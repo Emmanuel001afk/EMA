@@ -1,6 +1,7 @@
 package com.ema.assistant
 
 import java.math.BigInteger
+import java.text.Normalizer
 import java.time.Clock
 import java.time.LocalDate
 import java.time.Period
@@ -18,18 +19,35 @@ object EmaReasoningKnowledge {
     private fun result(label: String, n: Double): Result = if (!n.isFinite()) Result("That result is undefined.") else Result("$label = ${f(n)}.", n)
     private fun match(pattern: String, q: String) = Regex(pattern, RegexOption.IGNORE_CASE).matchEntire(q)
 
-    val cities: Map<String, String> = mapOf(
-        "lagos" to "Africa/Lagos", "abuja" to "Africa/Lagos", "accra" to "Africa/Accra",
-        "nairobi" to "Africa/Nairobi", "cairo" to "Africa/Cairo", "johannesburg" to "Africa/Johannesburg",
-        "london" to "Europe/London", "paris" to "Europe/Paris", "berlin" to "Europe/Berlin",
-        "rome" to "Europe/Rome", "madrid" to "Europe/Madrid", "moscow" to "Europe/Moscow",
-        "new york" to "America/New_York", "los angeles" to "America/Los_Angeles", "chicago" to "America/Chicago",
-        "toronto" to "America/Toronto", "vancouver" to "America/Vancouver", "sao paulo" to "America/Sao_Paulo",
-        "dubai" to "Asia/Dubai", "riyadh" to "Asia/Riyadh", "mumbai" to "Asia/Kolkata", "delhi" to "Asia/Kolkata",
-        "singapore" to "Asia/Singapore", "tokyo" to "Asia/Tokyo", "seoul" to "Asia/Seoul",
-        "beijing" to "Asia/Shanghai", "hong kong" to "Asia/Hong_Kong", "sydney" to "Australia/Sydney",
-        "melbourne" to "Australia/Melbourne", "auckland" to "Pacific/Auckland", "honolulu" to "Pacific/Honolulu"
-    )
+    /** Lowercase normalised place -> IANA zone, from the bundled city table. */
+    val cities: Map<String, String> by lazy {
+        EmaTimezoneData.CITIES.associate { row ->
+            val split = row.indexOf('\t')
+            row.substring(0, split) to row.substring(split + 1)
+        }
+    }
+
+    /** Lowercase normalised country name -> its IANA zones. */
+    private val countries: Map<String, List<String>> by lazy {
+        EmaTimezoneData.COUNTRIES.associate { row ->
+            val split = row.indexOf('\t')
+            row.substring(0, split) to row.substring(split + 1).split(',')
+        }
+    }
+
+    /** Mirror of tools/build_timezone_tables.py normalize_place. */
+    private fun normalizePlace(raw: String): String {
+        var text = Normalizer.normalize(raw.trim().lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "")
+        text = text.replace("'", "").replace("\u2018", "").replace("\u2019", "")
+        text = text.replace(Regex("[^a-z0-9 .\\-]"), " ")
+        text = text.replace(Regex("\\s+"), " ").trim(' ', '-', '.')
+        if (text.startsWith("the ")) text = text.removePrefix("the ").trim()
+        return text
+    }
+
+    private fun titlePlace(place: String): String =
+        place.split(" ").joinToString(" ") { word -> word.replaceFirstChar { c -> c.titlecase(Locale.ROOT) } }
 
     fun answer(raw: String, today: LocalDate = LocalDate.now(), clock: Clock = Clock.systemUTC(), previous: Double? = null): Result? {
         if (raw.length > 4096) return null
@@ -43,11 +61,22 @@ object EmaReasoningKnowledge {
             return previous?.let { value -> if (n == 0) Result("Cannot divide by zero.") else result("${f(value)} / $n", value / n) }
                 ?: Result("There is no recent numeric result to split.")
         }
-        match("(?:what(?:'s| is) the )?time in ([a-z ]+)", q)?.let {
-            val city = it.groupValues[1]
-            val zone = cities[city] ?: return Result("I don't have an offline timezone mapping for $city. Specify a supported city.")
-            val now = ZonedDateTime.now(clock.withZone(ZoneId.of(zone)))
-            return Result("In ${city.replaceFirstChar { c -> c.titlecase(Locale.ROOT) }}, it is ${now.format(DateTimeFormatter.ofPattern("HH:mm, EEEE d MMMM uuuu", Locale.ENGLISH))} (${now.offset}).")
+        match("(?:(?:what(?:'s| is) the )?time|what time is it) in ([\\p{L}\\p{M}.'\\- ]+)", q)?.let {
+            val place = normalizePlace(it.groupValues[1])
+            if (place.isEmpty()) return null
+            val cityZone = cities[place]
+            val countryZones = countries[place]
+            val zone = cityZone ?: countryZones?.singleOrNull()
+            if (zone != null) {
+                val zoneId = runCatching { ZoneId.of(zone) }.getOrNull()
+                    ?: return Result("I don't have an offline timezone mapping for $place. Specify a supported city.")
+                val now = ZonedDateTime.now(clock.withZone(zoneId))
+                return Result("In ${titlePlace(place)}, it is ${now.format(DateTimeFormatter.ofPattern("HH:mm, EEEE d MMMM uuuu", Locale.ENGLISH))} (${now.offset}).")
+            }
+            if (countryZones != null && countryZones.size > 1) {
+                return Result("${titlePlace(place)} spans several time zones; ask for a city instead.")
+            }
+            return Result("I don't have an offline timezone mapping for $place. Specify a supported city.")
         }
         match("(?:what is |calculate )?(sin|cos|tan|ln|log10|log2|sqrt|abs)\\(?\\s*$N\\s*\\)?(?: (degrees|radians))?", q)?.let {
             val op = it.groupValues[1]; val x = it.groupValues[2].toDouble(); val unit = it.groupValues[3]

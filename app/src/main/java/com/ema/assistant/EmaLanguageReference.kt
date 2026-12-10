@@ -193,7 +193,7 @@ object EmaLanguageReference {
         if (entries.isEmpty()) return "I couldn't find an exact offline dictionary entry for $term. Try its base form or a more specific phrase."
         val total = entries.sumOf { it.senses.size }
         val selected = entries.flatMap { entry -> entry.senses.take(2).map { "${entry.partOfSpeech}: $it" } }.take(6)
-        return "WordNet 3.0 meanings for $term (context can change which meaning applies):\n" +
+        return "WordNet 3.0 and modern-English meanings for $term (context can change which meaning applies):\n" +
             selected.mapIndexed { i, sense -> "${i + 1}. $sense" }.joinToString("\n") +
             if (total > selected.size) "\nShowing ${selected.size} of $total recorded senses." else ""
     }

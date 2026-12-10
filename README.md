@@ -57,8 +57,19 @@ change this by voice.
 EMA also includes an offline English WordNet dictionary. Ask **“define bank”**,
 **“what does resilience mean?”**, **“spell café”**, **“how many letters in EMA?”**
 or **“alphabet.”** Multiple meanings are listed without guessing the intended
-sense. It does not know every word or understand every sentence; see the
-[coverage and source notes](docs/QUESTION_COVERAGE.md).
+sense. A curated modern-English layer adds digital-age words that WordNet 3.0
+misses, so **“what does podcast mean?”** or **“define phishing”** are answered
+offline too. The dictionary does not know every word or understand every
+sentence; see the [coverage and source notes](docs/QUESTION_COVERAGE.md).
+
+EMA also answers basic country facts offline from bundled open data covering
+253 countries and territories. Ask **“what is the capital of Ghana?”**,
+**“what is the population of Nigeria?”**, **“where is Ghana?”**,
+**“what currency does Japan use?”** or **“how many countries are in Africa?”**
+Unknown places fall through to the other layers, and a missing field is
+reported honestly rather than guessed. The offline world clock answers
+**“time in Lagos”**, **“time in Kano”** or **“time in Nigeria”** from bundled
+city and country tables with daylight-saving rules.
 
 For weather, say **“weather in Lagos, Nigeria”** or **“weather in Lagos,
 Nigeria tomorrow.”** EMA can fetch Open-Meteo current data or a daily forecast
