@@ -4,6 +4,7 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import threading
@@ -55,11 +56,68 @@ def run_process(args, alive=lambda: True, input_text=None, timeout=15):
             process.communicate()
 
 
-def powershell(script, alive=lambda: True):
-    # Only developer-defined static scripts reach this function. No command-string interpolation.
+def powershell(script, alive=lambda: True, input_text=None):
+    # Only developer-defined static scripts reach this function. No command-string
+    # interpolation; user text (like an SSID) arrives as stdin data, never as code.
     encoded = base64.b64encode(("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); $ErrorActionPreference='Stop'; " + script).encode("utf-16-le")).decode("ascii")
     executable = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe")
-    return run_process([executable, "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], alive)
+    return run_process([executable, "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], alive, input_text)
+
+
+def _powershell_exe() -> str:
+    return str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe")
+
+
+# --- device state scripts (static; user-supplied text never enters them) ---
+
+_WIFI_STATUS_SCRIPT = (
+    "$a = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -match 'Wi-?Fi|Wireless|802\\.11|WLAN' }); "
+    "if ($a.Count -eq 0) { 'no-adapter'; exit 0 }; "
+    "$up = @($a | Where-Object { $_.Status -eq 'Up' }).Count -gt 0; "
+    "$p = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceAlias -in $a.Name }); "
+    "if ($up -and $p.Count -gt 0) { 'connected:' + (($p | ForEach-Object { $_.Name }) -join '|') } "
+    "elseif ($up) { 'on' } else { 'off' }"
+)
+
+_DND_PATH = "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings"
+_DND_READ = (
+    "$v = (Get-ItemProperty -Path '" + _DND_PATH +
+    "' -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -ErrorAction SilentlyContinue).NOC_GLOBAL_SETTING_TOASTS_ENABLED; "
+    "if ($null -eq $v) { 'unset' } else { [string]$v }"
+)
+_DND_SET_ON = (
+    "New-Item -Path '" + _DND_PATH + "' -Force | Out-Null; "
+    "Set-ItemProperty -Path '" + _DND_PATH +
+    "' -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -Value 0 -Type DWord; " + _DND_READ
+)
+_DND_SET_OFF = (
+    "New-Item -Path '" + _DND_PATH + "' -Force | Out-Null; "
+    "Set-ItemProperty -Path '" + _DND_PATH +
+    "' -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -Value 1 -Type DWord; " + _DND_READ
+)
+
+_BATTERY_SCRIPT = (
+    "$b = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1; "
+    "if ($null -eq $b) { 'none' } else { \"$($b.EstimatedChargeRemaining)|$($b.BatteryStatus)\" }"
+)
+
+_WIFI_RADIO_SCRIPT = {
+    True: ("$a = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -match 'Wi-?Fi|Wireless|802\\.11|WLAN' }); "
+           "if ($a.Count -eq 0) { throw 'No wireless adapter' }; "
+           "$a | Enable-NetAdapter -Confirm:$false -ErrorAction Stop"),
+    False: ("$a = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -match 'Wi-?Fi|Wireless|802\\.11|WLAN' }); "
+            "if ($a.Count -eq 0) { throw 'No wireless adapter' }; "
+            "$a | Disable-NetAdapter -Confirm:$false -ErrorAction Stop"),
+}
+
+_WIFI_CONNECT_SCRIPT = (
+    "$ssid = [Console]::In.ReadToEnd().Trim(); "
+    "if ($ssid.Length -lt 1 -or $ssid.Length -gt 32) { exit 2 }; "
+    "& netsh.exe wlan connect \"name=$ssid\" | Out-Null; "
+    "Start-Sleep -Milliseconds 1500; "
+    "$names = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }); "
+    "if ($names -contains $ssid) { 'connected' } else { 'failed' }"
+)
 
 
 def foreground():
@@ -116,6 +174,120 @@ class WindowsAssistant:
             return Result(Status(result["status"]), result["message"])
         except TimeoutError:
             return Result(Status.REQUESTED, "UI observation timed out and its worker was stopped. An action may have been accepted; inspect the target before retrying.")
+
+    # ------------------------------------------------------- device state
+
+    def _wifi_state(self, alive) -> str:
+        return powershell(_WIFI_STATUS_SCRIPT, alive).strip()
+
+    def _toggle_device(self, target: str, want: bool, alive):
+        if target == "dnd":
+            return self._set_dnd(want, alive)
+        if target == "wifi":
+            return self._set_wifi_radio(want, alive)
+        return Result(Status.UNSUPPORTED, "I don't have a direct control for that setting.")
+
+    def _device_status(self, target: str, alive):
+        if target == "wifi":
+            state = self._wifi_state(alive)
+            if state == "no-adapter":
+                return Result(Status.VERIFIED, "I couldn't find a wireless adapter on this machine.")
+            if state.startswith("connected:"):
+                names = [n for n in state.split(":", 1)[1].split("|") if n]
+                return Result(Status.VERIFIED, "Wi-Fi is on. Connected to " + ", ".join(names) + ".")
+            if state == "on":
+                return Result(Status.VERIFIED, "Wi-Fi is on, but not connected to a network.")
+            return Result(Status.VERIFIED, "Wi-Fi is off.")
+        if target == "dnd":
+            value = powershell(_DND_READ, alive).strip()
+            if value == "0":
+                return Result(Status.VERIFIED, "Windows reports Do Not Disturb is on: notifications are held in the notification center.")
+            return Result(Status.VERIFIED, "Windows reports Do Not Disturb is off: notifications can show normally.")
+        if target == "battery":
+            raw = powershell(_BATTERY_SCRIPT, alive).strip()
+            if raw == "none" or not raw:
+                return Result(Status.VERIFIED, "I couldn't find a battery on this machine - it looks like a desktop.")
+            charge, _, status = raw.partition("|")
+            note = {"1": "on battery", "2": "plugged in", "3": "plugged in, fully charged",
+                    "6": "charging", "7": "charging", "8": "charging", "9": "charging"}.get(status.strip(), "")
+            text = f"Battery at {charge}%"
+            if note:
+                text += f" ({note})"
+            return Result(Status.VERIFIED, text + ".")
+        return Result(Status.UNSUPPORTED, "I don't have a status read for that device.")
+
+    def _set_dnd(self, wanted: bool, alive):
+        value = powershell(_DND_SET_ON if wanted else _DND_SET_OFF, alive).strip()
+        expected = "0" if wanted else "1"
+        if value == expected:
+            state = "on" if wanted else "off"
+            return Result(Status.VERIFIED,
+                          f"Do Not Disturb is {state} (read back from Windows). "
+                          + ("Notifications will be held in the notification center."
+                             if wanted else "Notifications can show normally."))
+        return Result(Status.FAILED,
+                      "Windows did not accept the Do Not Disturb change. "
+                      "Open Settings > System > Notifications to set it manually.")
+
+    def _elevate(self, script: str, alive):
+        """Run a static script with administrator rights. The Windows UAC
+        prompt is the user's consent; EMA never elevates silently."""
+        encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        wrapper = ("Start-Process -FilePath '" + _powershell_exe() +
+                   "' -ArgumentList '-NoLogo','-NoProfile','-EncodedCommand','" + encoded +
+                   "' -Verb RunAs -Wait -WindowStyle Hidden")
+        powershell(wrapper, alive)
+
+    def _set_wifi_radio(self, wanted: bool, alive):
+        state = self._wifi_state(alive)
+        if state == "no-adapter":
+            return Result(Status.FAILED, "I couldn't find a wireless adapter on this machine.")
+        is_off = state == "off"
+        if is_off == (not wanted):
+            detail = ""
+            if wanted and state.startswith("connected:"):
+                detail = " Connected to " + state.split(":", 1)[1].replace("|", ", ") + "."
+            return Result(Status.VERIFIED,
+                          f"Wi-Fi is already {'on' if wanted else 'off'}." + detail)
+        try:
+            self._elevate(_WIFI_RADIO_SCRIPT[wanted], alive)
+        except Exception:
+            try:
+                os.startfile("ms-settings:network-wifi")
+            except Exception:
+                pass
+            return Result(Status.FAILED,
+                          "The Wi-Fi radio change was not applied: Windows asked for "
+                          "administrator approval and it was not granted. I opened the "
+                          "Wi-Fi settings page instead; nothing was changed.")
+        state = self._wifi_state(alive)
+        now_off = state == "off"
+        if now_off == (not wanted):
+            detail = ""
+            if wanted and state.startswith("connected:"):
+                detail = " Connected to " + state.split(":", 1)[1].replace("|", ", ") + "."
+            return Result(Status.VERIFIED,
+                          f"Wi-Fi is {'on' if wanted else 'off'} (read back from Windows)." + detail)
+        try:
+            os.startfile("ms-settings:network-wifi")
+        except Exception:
+            pass
+        return Result(Status.FAILED,
+                      "Windows did not change the Wi-Fi radio state; I opened the Wi-Fi "
+                      "settings page instead. Nothing else was changed.")
+
+    def _wifi_connect(self, ssid: str, alive):
+        if not re.fullmatch(r"[A-Za-z0-9 .\-_']{1,32}", ssid):
+            return Result(Status.BLOCKED,
+                          "Give me the network name exactly as Windows shows it "
+                          "(up to 32 characters: letters, numbers, spaces, dots or dashes).")
+        raw = powershell(_WIFI_CONNECT_SCRIPT, alive, input_text=ssid).strip()
+        if raw == "connected":
+            return Result(Status.VERIFIED, f"Connected to {ssid} (verified via Windows network profiles).")
+        return Result(Status.FAILED,
+                      f"Windows did not connect to {ssid}. Check the name is exact and the "
+                      "network is in range; if it is a new network, connect to it once through "
+                      "Windows first and it will remember it - then ask me again.")
 
     def _start_timer(self, intent: Intent):
         seconds = intent.value
@@ -235,6 +407,15 @@ class WindowsAssistant:
             if intent.kind == "knowledge":
                 # Read-only offline answer: never authorises a device action.
                 return Result(Status.VERIFIED, intent.target)
+            if intent.kind == "chat":
+                # Conversational reply: read-only, no device effect.
+                return Result(Status.VERIFIED, intent.target)
+            if intent.kind == "device_status":
+                return self._device_status(intent.target, alive)
+            if intent.kind == "toggle":
+                return self._toggle_device(intent.target, bool(intent.value), alive)
+            if intent.kind == "wifi_connect":
+                return self._wifi_connect(intent.target, alive)
             if intent.kind == "timer":
                 return self._start_timer(intent)
             if intent.kind == "cancel_timer":

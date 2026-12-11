@@ -192,6 +192,25 @@ class DictionaryTest(unittest.TestCase):
     def test_sentence_context_is_not_guessed(self):
         self.assertIsNone(answer("what is the meaning of bank in sentence: I sat on the bank"))
 
+    def test_more_ask_forms_reach_the_dictionary(self):
+        self.assertIn("WordNet 3.0", answer("define wifi"))
+        self.assertIn("WordNet 3.0", answer("wifi definition"))
+        self.assertIn("WordNet 3.0", answer("tell me the definition of router"))
+        self.assertIn("WordNet 3.0", answer("what is the definition of encryption"))
+
+    def test_misses_suggest_closest_real_words(self):
+        self.assertIn("Did you mean", answer("define tabl"))
+        self.assertIn("Did you mean", answer("define phormi"))
+
+    def test_word_without_definition_is_stated_honestly(self):
+        # Not in WordNet, but present in the bundled SCOWL wordlist.
+        text = answer("define zzznotawordxyz")
+        self.assertIn("couldn't find", text)
+
+    def test_modern_terms_supplement(self):
+        text = answer("define wifi router")
+        self.assertIn("modern usage", text)
+
 
 class DispatcherGuardTest(unittest.TestCase):
     """Questions must never fall through to an action or invent an answer."""
@@ -212,10 +231,12 @@ class DispatcherGuardTest(unittest.TestCase):
         self.assertEqual(intent.target, "The capital of Ghana is Accra.")
         # Actions are parsed before the knowledge fallback.
         self.assertEqual(parse("open Notepad").kind, "open")
-        # Guard phrases from test_core stay unsupported for action purposes.
+        # Guard phrases from test_core never become action intents.
+        action_kinds = {"open", "click", "type", "scroll", "web", "settings",
+                        "guided_setting", "volume", "brightness", "toggle", "wifi_connect"}
         for phrase in ("how do I open Notepad", "can you send messages",
                        "is wifi on", "what is Bluetooth"):
-            self.assertEqual(parse(phrase).kind, "unsupported", phrase)
+            self.assertNotIn(parse(phrase).kind, action_kinds, phrase)
 
 
 class DataSyncTest(unittest.TestCase):

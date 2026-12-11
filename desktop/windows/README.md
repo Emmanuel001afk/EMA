@@ -47,12 +47,18 @@ voices. Recognition is press-to-talk/review-to-run, not always-listening or a wa
 | Volume/mute | Default Windows output via CoreAudio, with read-back |
 | Brightness | Built-in displays exposing WMI brightness, with read-back; external monitors may be unsupported |
 | Settings discovery/navigation | Allowlisted Windows Settings URIs including Wi-Fi, Bluetooth, notifications/DND, privacy, display, sound and others |
-| Wi-Fi/Bluetooth/DND toggles, pairing, hotspot | Guided Settings access only; **not automatic state changes or verified connections** |
+| Do Not Disturb on/off | **Direct change with read-back** of the Windows notification setting; falls back to opening Notifications settings if Windows refuses |
+| Wi-Fi on/off and status | **Direct radio change** (Windows UAC prompt is the user's consent) with adapter/profile read-back; status answers `is Wi-Fi on` with the real state and connected network |
+| Connect to a network | Joins a saved Windows profile by name (`connect to network Lagos Office`) and verifies the connection profile; asks for the exact name when you use a possessive phrasing |
+| Battery status | Read-back from Windows (`Battery at 76% (plugged in)`) |
+| Bluetooth toggle, pairing, hotspot | Guided Settings access only; **not automatic state changes or verified connections** |
 | Screen inspection/control | UI Automation on an explicitly selected foreground window/process; exact labels, no coordinates, no password fields |
 | Typing | One readable editable field, no overwriting different drafts, exact value read-back |
 | Click/scroll verification | Observe the selected toggle or stable control-tree change; event acceptance alone is unverified |
 | Multi-step requests | Explicit `then`, maximum 8 steps; stops on unverified prerequisites or requests for clarification |
-| Offline knowledge (typed or spoken) | Implemented from bundled open data, same wording as Android: calculations and unit conversions, calendar questions, world clock (10,700+ cities/269 countries), country facts, WordNet dictionary; answers are read-only and can never authorise an action |
+| Offline knowledge (typed or spoken) | Implemented from bundled open data, same wording as Android: calculations and unit conversions, calendar questions, world clock (10,700+ cities/269 countries), country facts; answers are read-only and can never authorise an action |
+| Offline dictionary | WordNet 3.0 definitions (155k senses) + 115k-word SCOWL wordlist + a modern-terms supplement; many ask-forms (`define X`, `X definition`, `what does X mean`), base-form lookup, and "Did you mean" suggestions on a miss |
+| Conversational replies | Offline reply layer for greetings, thanks, jokes, mood, identity, capability questions and tech glossary entries; live topics (weather/news) get an honest refusal **plus** the reviewed `search web for ...` path - never a bare "not available" |
 | Alarms/timers | Implemented while EMA stays open: `set timer for 10 minutes`, `cancel timer`; alert lands in the transcript and optionally via local SAPI speech |
 | Start with Windows | Implemented as a per-user startup entry (HKCU Run, read back after every change); visible in Task Manager's Startup apps and applies to the packaged `EMA.exe` |
 | Phone calls, SMS, Android notifications | Not available as Android integrations on Windows |

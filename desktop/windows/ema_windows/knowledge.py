@@ -1020,6 +1020,71 @@ def _wordnet_dir() -> Path | None:
     return repo if repo.is_dir() else None
 
 
+_WORDS_CACHE: set | None = None
+_MODERN_CACHE: dict | None = None
+
+
+def _words() -> set:
+    """SCOWL wordlist (115k words) for existence checks."""
+    global _WORDS_CACHE
+    if _WORDS_CACHE is None:
+        try:
+            with gzip.open(_resources() / "knowledge" / "words.txt.gz", "rt", encoding="utf-8") as handle:
+                _WORDS_CACHE = {line.strip() for line in handle if line.strip()}
+        except (OSError, FileNotFoundError):
+            _WORDS_CACHE = set()
+    return _WORDS_CACHE
+
+
+def _modern_terms() -> dict:
+    """Hand-curated definitions for modern terms WordNet 3.0 predates."""
+    global _MODERN_CACHE
+    if _MODERN_CACHE is None:
+        try:
+            with open(_resources() / "knowledge" / "modern_terms.json", encoding="utf-8") as handle:
+                _MODERN_CACHE = json.load(handle)
+        except (OSError, FileNotFoundError, ValueError):
+            _MODERN_CACHE = {}
+    return _MODERN_CACHE
+
+
+def _edit_distance_within(a: str, b: str, limit: int) -> int:
+    """Levenshtein distance, capped at `limit` (returns limit+1 when exceeded)."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    previous = list(range(len(b) + 1))
+    for i, char_a in enumerate(a, 1):
+        current = [i]
+        best = i
+        for j, char_b in enumerate(b, 1):
+            cost = 0 if char_a == char_b else 1
+            value = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+            current.append(value)
+            best = min(best, value)
+        if best > limit:
+            return limit + 1
+        previous = current
+    return previous[-1]
+
+
+def _suggest(term: str, limit: int = 3) -> list:
+    """Closest definable words from the same WordNet bucket."""
+    found = []
+    try:
+        with _open_bucket(_bucket(term)) as handle:
+            for line in handle:
+                word = line.split("\t", 1)[0]
+                if word == term:
+                    continue
+                distance = _edit_distance_within(term, word, 2)
+                if distance <= 2:
+                    found.append((distance, abs(len(word) - len(term)), word))
+    except (FileNotFoundError, OSError):
+        return []
+    found.sort()
+    return [word for _, _, word in found[:limit]]
+
+
 def _bucket(term: str) -> str:
     first = term[:1]
     return first if first.isascii() and first.isalpha() and first.islower() else "other"
@@ -1124,6 +1189,16 @@ def _format_with_forms(term: str, entries: list, forms: list) -> str:
     return f"{exact}\nPossible base forms (context is needed to choose):\n{suggestions}"
 
 
+class _FakeTermMatch:
+    """Minimal match-like wrapper so the 'X definition' phrasing reuses group(1)."""
+
+    def __init__(self, term: str):
+        self._term = term
+
+    def group(self, index: int) -> str | None:
+        return self._term if index == 1 else None
+
+
 def _reference_answer(raw: str) -> str | None:
     text = raw.strip().rstrip("?!. ").strip()
     if not text:
@@ -1155,23 +1230,42 @@ def _reference_answer(raw: str) -> str | None:
         return (f"There {plural} in {content}. "
                 "Spaces, punctuation and numbers are not counted.")
     match = re.fullmatch(
-        r"(?i)(?:define|definition of|meaning of|what is the meaning of|what does)\s+(.+?)(?:\s+mean)?", text)
+        r"(?i)(?:define|definition of|meaning of|what is the meaning of|what does|"
+        r"what(?:'s| is) (?:the )?definition of|tell me (?:the )?definition of|"
+        r"what(?:'s| is) (?:the )?meaning of)\s+(.+?)"
+        r"(?:\s+mean(?:ing)?(?: for me)?| for me)?$", text)
+    if match is None:
+        match = re.fullmatch(r"(?i)(.+?) (?:definition|meaning)(?: for me)?", text)
+        if match:
+            match = _FakeTermMatch(match.group(1))
     if match:
         lowered = text.lower()
-        if lowered.startswith("what does ") and not lowered.endswith(" mean"):
+        if lowered.startswith("what does ") and not re.search(r"\s+mean(?:ing)?$", lowered):
             return None
         term = re.sub(r"\s+", " ", match.group(1).strip().strip("\"'\u201c\u201d")).lower()
         if len(term) > 160 or not re.fullmatch(r"[\w\u0300-\u036f' \u2019.\-]+", term, re.UNICODE) or len(term.split(" ")) > 5:
             return "Give me a word or short phrase to define, not a whole sentence."
         if not term or term in {"it", "this", "that", "these", "those"}:
             return "Which word or phrase do you mean? Please say it explicitly."
+        directory = _wordnet_dir()
+        if directory is None:
+            return "The offline dictionary is not available in this build."
         entries = _find_entries(term)
         forms = _possible_forms(term)
-        if not entries and not forms:
-            directory = _wordnet_dir()
-            if directory is None:
-                return "The offline dictionary is not available in this build."
-        return _format_with_forms(term, entries, forms)
+        if entries or forms:
+            return _format_with_forms(term, entries, forms)
+        modern = _modern_terms().get(term)
+        if modern:
+            return f"{term} (modern usage): {modern}"
+        if term in _words():
+            return (f"{term} is a word in my offline wordlist (SCOWL, 115,000+ entries), "
+                    "but I don't have a definition for it in WordNet 3.0.")
+        suggestions = _suggest(term)
+        if suggestions:
+            return (f"I couldn't find an exact offline dictionary entry for {term}. "
+                    "Did you mean: " + ", ".join(suggestions) + "?")
+        return (f"I couldn't find an exact offline dictionary entry for {term}. "
+                "Try its base form or a more specific phrase.")
     return None
 
 
