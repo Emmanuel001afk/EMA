@@ -29,8 +29,11 @@ Kotlin parser or all Android workflows. No AI endpoint or API key is used.
 The English model is included in the portable build, checksum-pinned to the same upstream
 archive as Android. No runtime model download, account or internet connection is needed
 for recognition. Audio is processed in memory and is not stored or uploaded. Transcripts
-and results are kept in a bounded in-memory view only. Explicit web search opens a browser
-and does require internet. Optional **Speak replies locally** uses installed Windows SAPI
+and results are kept in a bounded in-memory view only. Explicit web search opens in EMA's
+native webview window (Microsoft Edge WebView2 - the Windows platform web container, the
+desktop counterpart of Android WebView) and falls back to your default browser when that
+runtime is unavailable; it does require internet. Optional **Speak replies locally** uses
+installed Windows SAPI
 voices. Recognition is press-to-talk/review-to-run, not always-listening or a wake word.
 
 ## What is implemented versus Android

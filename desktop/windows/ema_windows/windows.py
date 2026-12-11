@@ -7,10 +7,9 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from urllib.parse import quote_plus
-import webbrowser
 
 from .core import HELP, SETTINGS, Intent, Result, Status, app_key
+from .webview_window import open_search
 
 
 class Cancelled(Exception):
@@ -182,8 +181,8 @@ class WindowsAssistant:
             if intent.kind == "web":
                 if not alive():
                     raise Cancelled()
-                opened = webbrowser.open("https://www.google.com/search?q=" + quote_plus(intent.target))
-                return Result(Status.REQUESTED if opened else Status.FAILED, "Web search was requested in your browser; internet is required. Results have not been inspected.")
+                opened, message = open_search(intent.target)
+                return Result(Status.REQUESTED if opened else Status.FAILED, message)
             return Result(Status.UNSUPPORTED, intent.target or "This action is not implemented on Windows.")
         except Cancelled:
             return Result(Status.CANCELLED, "Cancelled. An already-dispatched action cannot be undone; check the target.")
