@@ -28,11 +28,18 @@ class IntentTests(unittest.TestCase):
         self.assertEqual('clarify', plan('set volume to 20 percent then magically send SMS')[0].kind)
         self.assertEqual('clarify', plan(' then '.join(['help'] * 9))[0].kind)
 
-    def test_settings_are_allowlisted_and_not_toggles(self):
+    def test_settings_are_allowlisted_and_direct_toggles_are_separate(self):
         for feature in SETTINGS:
             self.assertEqual(Intent('settings', feature), parse(f'open {feature} settings'))
-        for phrase in ('turn on wifi', 'enable bluetooth', 'do not disturb on'):
+        # Bluetooth stays guided; Wi-Fi and Do Not Disturb are direct toggles
+        # with state read-back (the assistant must actually control them).
+        for phrase in ('enable bluetooth', 'turn on bluetooth'):
             self.assertEqual('guided_setting', parse(phrase).kind)
+        for phrase, want in (('turn on wifi', 1), ('wifi off', 0), ('do not disturb on', 1),
+                             ('turn off dnd', 0), ('enable wifi', 1), ('disable dnd', 0)):
+            intent = parse(phrase)
+            self.assertEqual('toggle', intent.kind, phrase)
+            self.assertEqual(want, intent.value, phrase)
         self.assertEqual('settings', parse('open unknown-feature settings').kind)
         self.assertNotIn('unknown-feature', SETTINGS)
         self.assertEqual('unsupported', parse('run powershell Get-Process').kind)
@@ -51,8 +58,15 @@ class IntentTests(unittest.TestCase):
         self.assertEqual('type', parse('type set volume to forty percent').kind)
 
     def test_questions_do_not_authorize_actions(self):
+        # Questions get read-only answers (chat/knowledge/device status) and
+        # never an intent kind that changes the device.
+        action_kinds = {'open', 'click', 'type', 'scroll', 'web', 'settings', 'guided_setting',
+                        'volume', 'brightness', 'mute', 'unmute', 'find_app', 'apps', 'inspect',
+                        'autostart', 'timer', 'toggle', 'wifi_connect'}
         for phrase in ('how do I open Notepad', 'can you send messages', 'is wifi on', 'what is Bluetooth'):
-            self.assertEqual('unsupported', parse(phrase).kind)
+            intent = parse(phrase)
+            self.assertNotIn(intent.kind, action_kinds, phrase)
+            self.assertIn(intent.kind, {'chat', 'knowledge', 'device_status', 'unsupported'}, phrase)
 
 
 class ExecutionTests(unittest.TestCase):

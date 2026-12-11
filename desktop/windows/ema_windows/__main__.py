@@ -12,6 +12,9 @@ def main():
         sounddevice.query_hostapis()
         del model
         return
+    if "--webview-url" in sys.argv or "--webview-self-test" in sys.argv:
+        from .webview_window import main as run
+        raise SystemExit(run())
     if "--uia-worker" in sys.argv:
         from .uia_worker import main as run
     else:
