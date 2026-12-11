@@ -59,6 +59,7 @@ voices. Recognition is press-to-talk/review-to-run, not always-listening or a wa
 | Offline knowledge (typed or spoken) | Implemented from bundled open data, same wording as Android: calculations and unit conversions, calendar questions, world clock (10,700+ cities/269 countries), country facts; answers are read-only and can never authorise an action |
 | Offline dictionary | WordNet 3.0 definitions (155k senses) + 115k-word SCOWL wordlist + a modern-terms supplement; many ask-forms (`define X`, `X definition`, `what does X mean`), base-form lookup, and "Did you mean" suggestions on a miss |
 | Conversational replies | Offline reply layer for greetings, thanks, jokes, mood, identity, capability questions and tech glossary entries; live topics (weather/news) get an honest refusal **plus** the reviewed `search web for ...` path - never a bare "not available" |
+| Paraphrase understanding | In-repo offline model trained by `tools/train_nlu.py` (bundled gzip weights, no external ML framework): recognises rephrased commands and questions and routes them through the same audited parse/canonical pipeline; abstains when unsure; a question is never turned into an action |
 | Alarms/timers | Implemented while EMA stays open: `set timer for 10 minutes`, `cancel timer`; alert lands in the transcript and optionally via local SAPI speech |
 | Start with Windows | Implemented as a per-user startup entry (HKCU Run, read back after every change); visible in Task Manager's Startup apps and applies to the packaged `EMA.exe` |
 | Phone calls, SMS, Android notifications | Not available as Android integrations on Windows |
@@ -73,6 +74,9 @@ window and issue `type hello` separately. EMA must not infer that a launched app
 
 ## Safety and limitations
 
+- The paraphrase model only recognises requests; it never authorises one. Every routed
+  request re-enters the same deterministic parser through a canonical form, questions stay
+  read-only, and an unsure classification falls through to the honest unsupported reply.
 - Installed identities and exact visible labels are evidence, not shell commands. User text
   is never executed as PowerShell or a command line. Settings URIs are allowlisted; web
   queries are URL-encoded. Screen text never becomes an instruction to execute.

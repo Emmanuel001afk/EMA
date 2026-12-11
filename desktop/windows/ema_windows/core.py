@@ -10,6 +10,7 @@ import threading
 
 from .conversation import FALLBACK as CONVERSATION_FALLBACK
 from .conversation import reply as conversation_reply
+from .conversation import reply_for_label as conversation_reply_for
 from .knowledge import answer as knowledge_answer
 
 
@@ -74,6 +75,7 @@ HELP = """EMA for Windows — local-first desktop assistant
 • inspect screen; click <exact control label>; type <exact text>
 • scroll up; scroll down; search web for <query>
 • speech status; help; cancel
+• rephrased requests are understood offline and re-checked as commands before anything runs
 • what is the capital of Ghana; what does podcast mean; time in Lagos; 15% of 2400
 • what day is 1 January 2027; spell Lagos; how many letters are in EMA
 • set timer for 10 minutes; cancel timer; start with Windows on (or off)
@@ -109,7 +111,7 @@ def app_key(text: str) -> str:
     return "".join(c for c in text.casefold() if c.isalnum())
 
 
-def parse(text: str) -> Intent:
+def parse(text: str, _depth: int = 0) -> Intent:
     raw = text.strip()
     if not raw or len(raw) > 16000:
         return Intent("clarify", "Enter a request of between 1 and 16,000 characters.")
@@ -242,7 +244,146 @@ def parse(text: str) -> Intent:
     chatted = conversation_reply(raw)
     if chatted is not None:
         return Intent("chat", chatted)
+    # In-repo NLU paraphrase fallback: fires only where the deterministic
+    # rules above missed, and only re-enters this same audited parse through
+    # a canonical form - the model never authorises an action by itself.
+    # Questions stay read-only: an action label is never honoured for one.
+    if _depth < 2:
+        from . import nlu
+        classified = nlu.classify(raw)
+        if classified is not None:
+            label, _confidence, slots = classified
+            question = _looks_like_question(raw)
+            if label.startswith("action:") and not question:
+                canonical = _canonical_for(label, slots)
+                if canonical is not None:
+                    intent = parse(canonical, _depth=_depth + 1)
+                    if intent.kind != "unsupported":
+                        return intent
+            elif label.startswith("knowledge:"):
+                canonical = _canonical_for(label, slots)
+                if canonical is not None:
+                    intent = parse(canonical, _depth=_depth + 1)
+                    if intent.kind != "unsupported":
+                        return intent
+            elif label.startswith("chat:"):
+                chatted = conversation_reply_for(label, slots)
+                if chatted is not None:
+                    return Intent("chat", chatted)
     return Intent("unsupported", CONVERSATION_FALLBACK)
+
+
+def _looks_like_question(text: str) -> bool:
+    """Questions are informational: the NLU fallback may answer them with
+    knowledge or chat, never with a device action (safety standing)."""
+    low = text.strip().casefold()
+    if low.endswith("?"):
+        return True
+    return bool(re.match(
+        r"^(?:can|could|would|will|do|does|did|is|are|should|may|might) i\b"
+        r"|^(?:is it|are you able|am i able|is there|what if|what happens if)\b",
+        low))
+
+
+def _canonical_for(label: str, slots: dict) -> str | None:
+    """Map an NLU label + slots to a canonical utterance that the audited
+    parse rules above already understand. Returns None when incomplete."""
+    groups = slots.get("groups") or []
+    if label == "action:timer_set":
+        if len(groups) >= 2:
+            return f"set a timer for {groups[0]} {groups[1]}"
+        return None
+    if label == "action:timer_cancel":
+        return "cancel timer"
+    if label == "action:autostart_toggle":
+        return f"autostart {groups[0]}" if groups else None
+    if label == "action:wifi_toggle":
+        return f"turn {groups[0]} wifi" if groups else None
+    if label == "action:dnd_toggle":
+        return f"do not disturb {groups[0]}" if groups else None
+    if label == "action:sound_toggle":
+        if groups and groups[0] == "mute":
+            return "mute"
+        if groups and groups[0] == "unmute":
+            return "unmute"
+        return None
+    if label in {"action:volume_set", "action:brightness_set"}:
+        value = slots.get("value")
+        if value is None:
+            return None
+        kind = "volume" if "volume" in label else "brightness"
+        return f"set {kind} to {value} percent"
+    if label == "action:volume_status":
+        return "volume status"
+    if label == "action:brightness_status":
+        return "brightness status"
+    if label == "action:speech_status":
+        return "speech status"
+    if label == "action:inspect":
+        return "inspect screen"
+    if label == "action:apps_list":
+        return "list apps"
+    if label == "action:help":
+        return "help"
+    if label == "action:cancel":
+        return "cancel"
+    if label == "action:settings":
+        feature = slots.get("feature")
+        return f"open {feature} settings" if feature else None
+    if label == "action:open_app":
+        app = slots.get("app")
+        return f"open {app}" if app else None
+    if label == "action:find_app":
+        app = slots.get("app")
+        return f"find app {app}" if app else None
+    if label == "action:click":
+        target = slots.get("target")
+        return f"click {target}" if target else None
+    if label == "action:scroll_up":
+        return "scroll up"
+    if label == "action:scroll_down":
+        return "scroll down"
+    if label == "action:type_text":
+        query = slots.get("query")
+        return f"type {query}" if query else None
+    if label == "action:search_web":
+        query = slots.get("query")
+        return f"search web for {query}" if query else None
+    if label == "action:wifi_connect":
+        ssid = slots.get("ssid")
+        return f"connect to {ssid} wifi" if ssid else None
+    if label == "knowledge:define":
+        return f"define {groups[0]}" if groups else None
+    if label == "knowledge:time_in":
+        return f"time in {groups[0]}" if groups else None
+    if label == "knowledge:capital_of":
+        return f"capital of {groups[0]}" if groups else None
+    if label == "knowledge:population_of":
+        return f"population of {groups[0]}" if groups else None
+    if label == "knowledge:math_percent":
+        if len(groups) >= 2:
+            return f"{groups[0]}% of {groups[1]}"
+        return None
+    if label == "knowledge:math_what_percent":
+        if len(groups) >= 2:
+            return f"what percent is {groups[0]} of {groups[1]}"
+        return None
+    if label == "knowledge:math_increase":
+        if len(groups) >= 3:
+            return f"{groups[0]} {groups[1]} by {groups[2]} percent"
+        return None
+    if label == "knowledge:math_generic":
+        return groups[0] if groups else None
+    if label == "knowledge:date_what_day":
+        return f"what day is {groups[0]}" if groups else None
+    if label == "knowledge:leap_year":
+        return f"is {groups[0]} a leap year" if groups else None
+    if label == "knowledge:country_count":
+        place = slots.get("place")
+        return f"how many countries are in {place}" if place else None
+    if label == "knowledge:country_total":
+        return "how many countries are there"
+    return None
 
 
 def plan(text: str) -> list[Intent]:
@@ -264,7 +405,9 @@ def plan(text: str) -> list[Intent]:
     intents = [parse(part) for part in parts]
     if any(i.kind == "cancel" for i in intents):
         return [Intent("cancel")]
-    if any(i.kind in {"unsupported", "clarify"} for i in intents):
+    if any(i.kind in {"unsupported", "clarify"}
+           for i in intents) or (len(intents) > 1
+                                 and any(i.kind == "chat" for i in intents)):
         return [Intent("clarify", "I cannot safely resolve the whole request. Use supported steps from Help; no part was executed.")]
     return intents
 

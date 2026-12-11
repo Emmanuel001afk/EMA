@@ -168,6 +168,46 @@ LIVE_PATTERN = re.compile(
     re.I)
 
 
+def reply_for_label(label: str, slots: dict | None = None) -> str | None:
+    """Reply for an NLU-routed chat label using the same audited variant
+    lists as the full-match layer (never invents new answer text)."""
+    slots = slots or {}
+    seed = slots.get("topic") or slots.get("query") or label
+    direct = {
+        "chat:greeting": GREETINGS,
+        "chat:farewell": BYE,
+        "chat:thanks": THANKS,
+        "chat:joke": JOKE_SET,
+        "chat:identity": PURPOSE,
+        "chat:mood_bored": BORED,
+        "chat:mood_sad": SAD,
+        "chat:insult": INSULT,
+        "chat:limit": WHY_LIMIT,
+        "chat:messages": MESSAGES_REPLY,
+        "chat:call": CALL_REPLY,
+        "chat:harmful": HARMFUL_REPLY,
+        "chat:weather_live": EXTERNAL_REPLY,
+        "chat:news_live": EXTERNAL_REPLY,
+    }
+    options = direct.get(label)
+    if options is not None:
+        if isinstance(options, str):
+            options = [options]
+        return _pick(seed, options)
+    if label == "chat:tech_question":
+        topic = (slots.get("topic") or "").casefold()
+        for key, entry in TECH_GLOSSARY.items():
+            if key and key in topic:
+                return entry
+        return None
+    if label == "chat:howto":
+        return ("Tell me the goal directly and I'll act on it after your "
+                "review - for example 'open Notepad' or 'set volume to 40 "
+                "percent'. Say help for the full list, or search web for "
+                "your question to open a reviewed web search.")
+    return None
+
+
 def reply(raw: str) -> str | None:
     """Return a conversational reply, or None when nothing matches."""
     if not raw or len(raw) > 16000:
