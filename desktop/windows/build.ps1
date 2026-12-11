@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 python tools/prepare_model.py
 if ($LASTEXITCODE -ne 0) { throw 'Pinned speech model preparation failed' }
-python -m PyInstaller --noconfirm --clean --noupx --onedir --windowed --name EMA --paths . --add-data 'resources;resources' --collect-all vosk --collect-all sounddevice --collect-submodules comtypes --hidden-import webview --hidden-import webview.platforms.winforms --hidden-import webview.platforms.edgechromium --hidden-import clr --hidden-import clr_loader launcher.py
+python -m PyInstaller --noconfirm --clean --noupx --onedir --windowed --name EMA --paths . --add-data 'resources;resources' --add-data '..\..\app\src\main\assets\wordnet;resources\wordnet' --collect-all vosk --collect-all sounddevice --collect-submodules comtypes --hidden-import webview --hidden-import webview.platforms.winforms --hidden-import webview.platforms.edgechromium --hidden-import clr --hidden-import clr_loader launcher.py
 if ($LASTEXITCODE -ne 0) { throw 'Desktop app build failed' }
 python -m PyInstaller --noconfirm --clean --noupx --onedir --console --name EMA-worker --paths . --distpath worker-dist worker_launcher.py
 if ($LASTEXITCODE -ne 0) { throw 'UI Automation worker build failed' }

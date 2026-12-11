@@ -6,3 +6,5 @@ pycaw==20240210
 comtypes==1.4.8
 # Native webview window (Edge WebView2 renderer); pulls pythonnet on Windows.
 pywebview==6.2.1
+# Windows has no system IANA tz database; zoneinfo needs this for the world clock.
+tzdata==2026.6

@@ -1,11 +1,14 @@
 """Portable Windows assistant contract: explicit intent, bounded plans, truthful outcomes.
 
 No shell, network, microphone or Windows imports belong in this module.
+The bundled offline knowledge brain (knowledge.py) is pure Python + data.
 """
 from dataclasses import dataclass
 from enum import Enum
 import re
 import threading
+
+from .knowledge import answer as knowledge_answer
 
 
 class Status(str, Enum):
@@ -69,6 +72,9 @@ HELP = """EMA for Windows — local-first desktop assistant
 • inspect screen; click <exact control label>; type <exact text>
 • scroll up; scroll down; search web for <query>
 • speech status; help; cancel
+• what is the capital of Ghana; what does podcast mean; time in Lagos; 15% of 2400
+• what day is 1 January 2027; spell Lagos; how many letters are in EMA
+• set timer for 10 minutes; cancel timer; start with Windows on (or off)
 
 Select a target window before screen actions. EMA never uses screen text as instructions.
 Screen controls require a normal unlocked interactive Windows desktop. Elevated apps,
@@ -106,6 +112,20 @@ def parse(text: str) -> Intent:
     raw = re.sub(r"^(?:hey ema[, ]+)?(?:please\s+)?", "", raw, flags=re.I)
     raw = re.sub(r"^(?:can|could|would|will) you(?: please)?\s+(?=(?:open|click|tap|type|scroll|set|find|search)\b)", "", raw, flags=re.I)
     low = raw.casefold().rstrip("?!. ")
+    match = re.fullmatch(r"(?:set |start )?(?:a |an )?timer for (\d+) (seconds?|minutes?|hours?)", low)
+    if match:
+        amount = int(match.group(1))
+        unit = match.group(2)
+        seconds = amount * (1 if unit.startswith("second")
+                            else 60 if unit.startswith("minute") else 3600)
+        if seconds < 1 or seconds > 86400:
+            return Intent("clarify", "Set a timer between 1 second and 24 hours.")
+        return Intent("timer", value=seconds)
+    if low in {"cancel timer", "cancel timers", "stop timer", "stop timers"}:
+        return Intent("cancel_timer", low)
+    match = re.fullmatch(r"(?:start with windows|autostart) (on|off)", low)
+    if match:
+        return Intent("autostart", match[1])
     if re.match(r"^(?:don't|do not|never|stop|cancel)\b", low) and not re.fullmatch(r"do not disturb (?:on|off)", low):
         return Intent("cancel")
     # Content after an explicit type/search marker is data, not another command.
@@ -149,6 +169,12 @@ def parse(text: str) -> Intent:
     match = re.fullmatch(r"(?:open|launch|start) (.+)", raw, re.I)
     if match:
         return Intent("open", match[1])
+    # Offline knowledge fallback (calendar, math, world clock, country facts,
+    # dictionary). Answers are informational: execute maps them to a
+    # read-only VERIFIED result so a question can never authorise an action.
+    known = knowledge_answer(raw)
+    if known is not None:
+        return Intent("knowledge", known)
     return Intent("unsupported", "I don't have a grounded Windows action for that request. See Help for implemented capabilities.")
 
 

@@ -52,9 +52,12 @@ voices. Recognition is press-to-talk/review-to-run, not always-listening or a wa
 | Typing | One readable editable field, no overwriting different drafts, exact value read-back |
 | Click/scroll verification | Observe the selected toggle or stable control-tree change; event acceptance alone is unverified |
 | Multi-step requests | Explicit `then`, maximum 8 steps; stops on unverified prerequisites or requests for clarification |
+| Offline knowledge (typed or spoken) | Implemented from bundled open data, same wording as Android: calculations and unit conversions, calendar questions, world clock (10,700+ cities/269 countries), country facts, WordNet dictionary; answers are read-only and can never authorise an action |
+| Alarms/timers | Implemented while EMA stays open: `set timer for 10 minutes`, `cancel timer`; alert lands in the transcript and optionally via local SAPI speech |
+| Start with Windows | Implemented as a per-user startup entry (HKCU Run, read back after every change); visible in Task Manager's Startup apps and applies to the packaged `EMA.exe` |
 | Phone calls, SMS, Android notifications | Not available as Android integrations on Windows |
 | WhatsApp/Spotify/YouTube task adapters | Android-specific workflows are not ported; desktop controls are generic and app-dependent |
-| Always-listening wake words, startup background service | Not implemented |
+| Always-listening wake words | Not implemented; this edition ships no wake model and no always-on microphone service |
 | General conversation/translation/human-like reasoning | Not provided by this bounded offline engine |
 
 An example supported plan is `set volume to 30 percent then brightness status`.

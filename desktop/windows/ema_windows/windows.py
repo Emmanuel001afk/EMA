@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 
 from .core import HELP, SETTINGS, Intent, Result, Status, app_key
@@ -14,6 +15,18 @@ from .webview_window import open_search
 
 class Cancelled(Exception):
     pass
+
+
+def _duration_label(seconds: int) -> str:
+    if seconds % 3600 == 0:
+        count = seconds // 3600
+        return f"{count} hour{'s' if count != 1 else ''}"
+    if seconds % 60 == 0:
+        count = seconds // 60
+        return f"{count} minute{'s' if count != 1 else ''}"
+    if seconds < 60:
+        return f"{seconds} second{'s' if seconds != 1 else ''}"
+    return f"{seconds // 60} minutes {seconds % 60} seconds"
 
 
 def run_process(args, alive=lambda: True, input_text=None, timeout=15):
@@ -61,12 +74,15 @@ def foreground():
 
 
 class WindowsAssistant:
-    def __init__(self, speech_status=lambda: "Speech is not initialized."):
+    def __init__(self, speech_status=lambda: "Speech is not initialized.", notify=None):
         if sys.platform != "win32":
             raise RuntimeError("This adapter requires Windows 10/11.")
         self.apps = []
         self.target = None
         self.speech_status = speech_status
+        self._notify = notify
+        self._timer_lock = threading.Lock()
+        self._timers = []
 
     def discover(self, alive=lambda: True):
         output = powershell("@(Get-StartApps | Select-Object Name,AppID) | ConvertTo-Json -Compress", alive)
@@ -100,6 +116,44 @@ class WindowsAssistant:
             return Result(Status(result["status"]), result["message"])
         except TimeoutError:
             return Result(Status.REQUESTED, "UI observation timed out and its worker was stopped. An action may have been accepted; inspect the target before retrying.")
+
+    def _start_timer(self, intent: Intent):
+        seconds = intent.value
+        if not isinstance(seconds, int) or not 1 <= seconds <= 86400:
+            return Result(Status.BLOCKED, "Set a timer between 1 second and 24 hours.")
+        label = _duration_label(seconds)
+
+        def fire(timer=None):
+            if timer is not None:
+                with self._timer_lock:
+                    if timer in self._timers:
+                        self._timers.remove(timer)
+            if self._notify:
+                self._notify(f"Timer finished: {label}.")
+
+        timer = threading.Timer(seconds, lambda: fire(timer))
+        timer.daemon = True
+        with self._timer_lock:
+            self._timers.append(timer)
+        timer.start()
+        return Result(Status.VERIFIED,
+                      f"Timer set for {label}. EMA must stay open on this computer to alert you.")
+
+    def _cancel_timers(self):
+        with self._timer_lock:
+            pending, self._timers = self._timers, []
+        for timer in pending:
+            timer.cancel()
+        if pending:
+            return Result(Status.VERIFIED, f"Cancelled {len(pending)} pending timer(s).")
+        return Result(Status.VERIFIED, "No timers are running.")
+
+    def _autostart(self, intent: Intent):
+        from .autostart import disable, enable, status
+        wanted = intent.target == "on"
+        ok, message = enable() if wanted else disable()
+        verified = ok and status() is wanted
+        return Result(Status.VERIFIED if verified else Status.FAILED, message)
 
     def _volume(self, intent, alive):
         import comtypes
@@ -178,6 +232,15 @@ class WindowsAssistant:
                 return Result(Status.VERIFIED if verified else Status.REQUESTED, f"Windows reports display brightness: {values} percent. External monitors may not expose this control.")
             if intent.kind in {"inspect", "click", "type", "scroll"}:
                 return self._uia(intent, alive)
+            if intent.kind == "knowledge":
+                # Read-only offline answer: never authorises a device action.
+                return Result(Status.VERIFIED, intent.target)
+            if intent.kind == "timer":
+                return self._start_timer(intent)
+            if intent.kind == "cancel_timer":
+                return self._cancel_timers()
+            if intent.kind == "autostart":
+                return self._autostart(intent)
             if intent.kind == "web":
                 if not alive():
                     raise Cancelled()
