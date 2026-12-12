@@ -6,6 +6,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk, messagebox
 
+from .autostart import status as autostart_status
 from .core import HELP, Session, plan, run_plan
 from .speech import OfflineSpeech
 from .windows import WindowsAssistant, powershell
@@ -18,7 +19,9 @@ class App:
         self.session = Session()
         self.execution_lock = threading.Lock()
         self.speech = OfflineSpeech()
-        self.backend = WindowsAssistant(self.speech.status)
+        self.backend = WindowsAssistant(
+            self.speech.status,
+            notify=lambda message: self.events.put(("timer", message)))
         self.listening = False
         self.devices = [None]
         root.title("EMA • Windows")
@@ -68,6 +71,9 @@ class App:
         ttk.Button(footer, text="Capabilities & limits", command=lambda: self.write("EMA", HELP)).pack(side="left", padx=8)
         self.read_aloud = tk.BooleanVar(value=False)
         ttk.Checkbutton(footer, text="Speak replies locally", variable=self.read_aloud).pack(side="left", padx=5)
+        self.autostart = tk.BooleanVar(value=autostart_status())
+        ttk.Checkbutton(footer, text="Start with Windows", variable=self.autostart,
+                        command=self.toggle_autostart).pack(side="left", padx=5)
         self.write("EMA", "Type a command, or press Listen and review the transcript before running it. No AI service is used. For screen controls, choose the target window first. Click and type requests require confirmation.")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.drain)
@@ -129,6 +135,33 @@ class App:
         self.session.begin()
         self.speech.stop.set()
         self.status.set("Cancelled pending work. Earlier device actions are not undone.")
+
+    def toggle_autostart(self):
+        wanted = self.autostart.get()
+
+        def work():
+            from . import autostart
+            ok, message = autostart.enable() if wanted else autostart.disable()
+            self.events.put(("notice", message))
+            self.events.put(("autostart_state", autostart.status()))
+        threading.Thread(target=work, daemon=True).start()
+
+    def speak(self, text):
+        if not self.read_aloud.get():
+            return
+
+        def work():
+            try:
+                from .windows import run_process
+                import base64
+                script = "[Console]::InputEncoding=[Text.UTF8Encoding]::new(); $t=[Console]::In.ReadToEnd(); $v=New-Object -ComObject SAPI.SpVoice; $null=$v.Speak($t)"
+                executable = str(__import__('pathlib').Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
+                run_process([executable, '-NoProfile', '-NonInteractive', '-EncodedCommand',
+                             base64.b64encode(script.encode('utf-16-le')).decode()],
+                            lambda: True, text[:800], timeout=60)
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
 
     def submit(self):
         text = self.command.get("1.0", "end").strip()
@@ -206,6 +239,15 @@ class App:
                 token, text = data
                 if self.session.current(token):
                     self.write("EMA", text)
+            elif kind == "timer":
+                self.write("EMA", data)
+                self.status.set(data)
+                self.speak(data)
+            elif kind == "notice":
+                self.write("EMA", data)
+                self.status.set(data)
+            elif kind == "autostart_state":
+                self.autostart.set(bool(data))
             elif kind == "task_done" and self.session.current(data):
                 self.status.set("Finished. Review the result; requested is not the same as verified.")
         self.root.after(100, self.drain)
